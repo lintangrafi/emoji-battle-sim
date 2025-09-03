@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emoji Battle Simulator</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #1a1a1a;
+            --container-bg: #2c2c2c;
+            --text-color: #f0f0f0;
+        }
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: var(--bg-color);
+            font-family: 'Poppins', sans-serif;
+            color: var(--text-color);
+            overflow: hidden;
+            text-align: center;
+        }
+        #controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            min-height: 48px; /* Reserve space */
+        }
+        .counter {
+            font-size: 2.5em;
+            font-weight: 600;
+        }
+        .canvas-container {
+            position: relative;
+            cursor: pointer; /* Make the whole container clickable */
+        }
+        canvas {
+            background-color: var(--container-bg);
+            border-radius: 15px;
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.5);
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.6);
+            border-radius: 15px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-weight: 700;
+            pointer-events: none; /* Let clicks pass through */
+            opacity: 1;
+            transition: opacity 0.3s ease-in-out;
+        }
+        #overlay.hidden {
+            opacity: 0;
+        }
+        #overlay-title {
+            font-size: clamp(2em, 10vw, 4em);
+        }
+        #overlay-subtitle {
+            font-size: clamp(1em, 5vw, 2em);
+            margin-top: 10px;
+        }
+        #winner-display {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: clamp(4em, 15vw, 8em);
+            font-weight: 700;
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+            pointer-events: none;
+            text-shadow: 0 0 20px black;
+        }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <div id="rock-counter" class="counter"></div>
+        <div id="paper-counter" class="counter"></div>
+        <div id="scissors-counter" class="counter"></div>
+    </div>
+    <div class="canvas-container">
+        <canvas id="battleCanvas"></canvas>
+        <div id="overlay">
+            <div id="overlay-title">Emoji Battle!</div>
+            <div id="overlay-subtitle">Klik untuk Mulai</div>
+        </div>
+    </div>
+    <div id="winner-display"></div>
+
+    <script>
+        const canvas = document.getElementById('battleCanvas');
+        const ctx = canvas.getContext('2d');
+        const winnerDisplay = document.getElementById('winner-display');
+        const rockCounter = document.getElementById('rock-counter');
+        const paperCounter = document.getElementById('paper-counter');
+        const scissorsCounter = document.getElementById('scissors-counter');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlaySubtitle = document.getElementById('overlay-subtitle');
+        const canvasContainer = document.querySelector('.canvas-container'); // Get the container
+
+        // --- Vertical Ratio (9:16) Logic ---
+        const maxHeight = window.innerHeight * 0.8; // Use 80% of screen height
+        let canvasWidth = maxHeight * (9 / 16);
+        let canvasHeight = maxHeight;
+
+        // Make sure it doesn't exceed screen width
+        if (canvasWidth > window.innerWidth * 0.95) {
+            canvasWidth = window.innerWidth * 0.95;
+            canvasHeight = canvasWidth * (16 / 9);
+        }
+        canvas.width = canvasWidth;
+        canvas.height = canvasHeight;
+
+
+        // --- Settings ---
+        const EMOJI_COUNT = 100;
+        const EMOJI_SIZE = canvas.width / 25; // Adjusted for narrower screen
+        const EMOJI_SPEED = 0.8; // Kecepatan dikurangi
+
+        const ROCK = 0, PAPER = 1, SCISSORS = 2;
+        const EMOJI_CHARS = ['🪨', '📄', '✂️'];
+        let entities = [];
+        let gameState = 'thumbnail'; // thumbnail, countdown, running, gameover
+
+        class Entity {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.vx = (Math.random() - 0.5) * EMOJI_SPEED;
+                this.vy = (Math.random() - 0.5) * EMOJI_SPEED;
+            }
+
+            draw() {
+                ctx.font = `${EMOJI_SIZE}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(EMOJI_CHARS[this.type], this.x, this.y);
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wall bounce
+                if (this.x < EMOJI_SIZE/2 || this.x > canvas.width - EMOJI_SIZE/2) this.vx *= -1;
+                if (this.y < EMOJI_SIZE/2 || this.y > canvas.height - EMOJI_SIZE/2) this.vy *= -1;
+            }
+        }
+
+        function resolveCollision(e1, e2) {
+            // e1 beats e2
+            if ((e1.type === ROCK && e2.type === SCISSORS) ||
+                (e1.type === PAPER && e2.type === ROCK) ||
+                (e1.type === SCISSORS && e2.type === PAPER)) {
+                e2.type = e1.type;
+            } 
+            // e2 beats e1
+            else if ((e2.type === ROCK && e1.type === SCISSORS) ||
+                     (e2.type === PAPER && e1.type === ROCK) ||
+                     (e2.type === SCISSORS && e1.type === PAPER)) {
+                e1.type = e2.type;
+            }
+        }
+        
+        function drawThumbnail() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = `${EMOJI_SIZE * 3}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = canvas.width / 3; // Adjusted radius for vertical layout
+
+            ctx.fillText(EMOJI_CHARS[ROCK], centerX, centerY - radius);
+            ctx.fillText(EMOJI_CHARS[PAPER], centerX - radius * 0.866, centerY + radius * 0.5);
+            ctx.fillText(EMOJI_CHARS[SCISSORS], centerX + radius * 0.866, centerY + radius * 0.5);
+        }
+
+        function init() {
+            winnerDisplay.style.opacity = '0';
+            entities = [];
+            for (let i = 0; i < EMOJI_COUNT; i++) {
+                entities.push(new Entity(Math.random() * canvas.width, Math.random() * canvas.height, ROCK));
+                entities.push(new Entity(Math.random() * canvas.width, Math.random() * canvas.height, PAPER));
+                entities.push(new Entity(Math.random() * canvas.width, Math.random() * canvas.height, SCISSORS));
+            }
+        }
+        
+        function startCountdown() {
+            gameState = 'countdown';
+            overlay.classList.remove('hidden');
+            overlaySubtitle.textContent = '';
+            
+            let count = 3;
+            overlayTitle.textContent = count;
+            
+            const interval = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    overlayTitle.textContent = count;
+                } else {
+                    clearInterval(interval);
+                    overlay.classList.add('hidden');
+                    gameState = 'running';
+                    init();
+                    animate();
+                }
+            }, 1000);
+        }
+
+        function animate() {
+            if (gameState !== 'running') return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const counts = [0, 0, 0];
+            
+            for (let i = 0; i < entities.length; i++) {
+                const e1 = entities[i];
+                e1.update();
+                for (let j = i + 1; j < entities.length; j++) {
+                    const e2 = entities[j];
+                    if (e1.type !== e2.type) {
+                        const distSq = (e1.x - e2.x) ** 2 + (e1.y - e2.y) ** 2;
+                        if (distSq < (EMOJI_SIZE * 0.8) ** 2) {
+                            resolveCollision(e1, e2);
+                        }
+                    }
+                }
+                e1.draw();
+                counts[e1.type]++;
+            }
+
+            rockCounter.textContent = `🪨 ${counts[ROCK]}`;
+            paperCounter.textContent = `📄 ${counts[PAPER]}`;
+            scissorsCounter.textContent = `✂️ ${counts[SCISSORS]}`;
+
+            const remainingTypes = counts.filter(c => c > 0).length;
+            if (remainingTypes <= 1) {
+                gameState = 'gameover';
+                if (counts[ROCK] > 0) winnerDisplay.textContent = '🪨';
+                if (counts[PAPER] > 0) winnerDisplay.textContent = '📄';
+                if (counts[SCISSORS] > 0) winnerDisplay.textContent = '✂️';
+                winnerDisplay.style.opacity = '1';
+
+                overlayTitle.textContent = "Pemenangnya adalah...";
+                overlaySubtitle.textContent = "Klik untuk Main Lagi";
+                overlay.classList.remove('hidden');
+                
+            } else {
+                 requestAnimationFrame(animate);
+            }
+        }
+
+        // CORRECTED: Attach listener to the container, not the canvas
+        canvasContainer.addEventListener('click', () => {
+            if (gameState === 'thumbnail' || gameState === 'gameover') {
+                startCountdown();
+            }
+        });
+
+        // Initial setup
+        rockCounter.textContent = '';
+        paperCounter.textContent = '';
+        scissorsCounter.textContent = '';
+        drawThumbnail();
+    </script>
+</body>
+</html>
+
